@@ -1,0 +1,459 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Scratch & Reveal</title>
+  <style>
+    :root{
+      --bg:#0b1220;
+      --card:#0f1b33;
+      --text:#eaf0ff;
+      --muted:#a9b6d6;
+      --accent:#f5cf47;
+      --shadow: 0 18px 45px rgba(0,0,0,.35);
+      --radius: 20px;
+    }
+    *{box-sizing:border-box}
+    body{
+      margin:0;
+      min-height:100vh;
+      display:flex;
+      align-items:center;
+      justify-content:center;
+      font-family: system-ui, -apple-system, Segoe UI, Roboto, Arial, sans-serif;
+      background: radial-gradient(1200px 700px at 20% 10%, rgba(245,207,71,.15), transparent 55%),
+                  radial-gradient(1000px 650px at 85% 25%, rgba(70,130,255,.14), transparent 50%),
+                  var(--bg);
+      color:var(--text);
+      padding:18px;
+    }
+
+    .wrap{
+      width:min(460px, 100%);
+    }
+
+    .header{
+      text-align:center;
+      margin-bottom:14px;
+    }
+    .title{
+      font-size:22px;
+      margin:0 0 6px;
+      letter-spacing:.2px;
+    }
+    .sub{
+      margin:0;
+      color:var(--muted);
+      font-size:14px;
+      line-height:1.35;
+    }
+
+    .card{
+      background: linear-gradient(180deg, rgba(255,255,255,.06), rgba(255,255,255,.02));
+      border: 1px solid rgba(255,255,255,.10);
+      border-radius: var(--radius);
+      box-shadow: var(--shadow);
+      overflow:hidden;
+      padding:16px;
+    }
+
+    .scratch-shell{
+      position:relative;
+      width:100%;
+      aspect-ratio: 16/9;
+      border-radius: 18px;
+      overflow:hidden;
+      border:1px solid rgba(255,255,255,.10);
+      background: linear-gradient(135deg, rgba(245,207,71,.18), rgba(70,130,255,.12));
+    }
+
+    /* Hidden reward layer */
+    .reward{
+      position:absolute;
+      inset:0;
+      display:flex;
+      flex-direction:column;
+      align-items:center;
+      justify-content:center;
+      text-align:center;
+      padding:18px;
+    }
+    .badge{
+      display:inline-flex;
+      align-items:center;
+      gap:8px;
+      padding:8px 12px;
+      border-radius:999px;
+      background: rgba(245,207,71,.20);
+      border:1px solid rgba(245,207,71,.35);
+      color: #fff6cf;
+      font-weight:600;
+      font-size:13px;
+      margin-bottom:10px;
+    }
+    .reward h2{
+      margin:0 0 8px;
+      font-size:22px;
+      line-height:1.2;
+      letter-spacing:.2px;
+    }
+    .reward p{
+      margin:0;
+      color:var(--muted);
+      font-size:14px;
+      line-height:1.35;
+      max-width: 34ch;
+    }
+
+    /* Canvas scratch layer */
+    canvas{
+      position:absolute;
+      inset:0;
+      width:100%;
+      height:100%;
+      touch-action:none; /* prevent scroll while scratching */
+    }
+
+    .hint{
+      display:flex;
+      align-items:center;
+      justify-content:space-between;
+      gap:10px;
+      margin-top:12px;
+      color:var(--muted);
+      font-size:13px;
+    }
+    .progress{
+      min-width: 150px;
+      text-align:right;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .actions{
+      display:flex;
+      gap:10px;
+      margin-top:14px;
+      flex-wrap:wrap;
+    }
+    button{
+      border:0;
+      cursor:pointer;
+      border-radius: 999px;
+      padding:10px 14px;
+      font-weight:600;
+      font-size:14px;
+    }
+    .btn-primary{
+      background: var(--accent);
+      color:#2a2408;
+    }
+    .btn-ghost{
+      background: rgba(255,255,255,.08);
+      color: var(--text);
+      border:1px solid rgba(255,255,255,.12);
+    }
+
+    .footer-note{
+      margin-top:10px;
+      color:rgba(233,240,255,.65);
+      font-size:12px;
+      line-height:1.4;
+      text-align:center;
+    }
+
+    /* Small screens */
+    @media (max-width:380px){
+      .reward h2{font-size:20px}
+      .title{font-size:20px}
+    }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="header">
+      <h1 class="title" id="pageTitle">Your Exclusive Privilege</h1>
+      <p class="sub" id="pageSub">Scratch the card to reveal what’s available for you.</p>
+    </div>
+
+    <div class="card">
+      <div class="scratch-shell" aria-label="Scratch card">
+        <!-- Hidden reward -->
+        <div class="reward">
+          <div class="badge" id="badgeText">✨ Eligible today</div>
+          <h2 id="rewardTitle">30 days brokerage-free</h2>
+          <p id="rewardDesc">Use it anytime in the next 7 days. Tap “Copy code” after reveal.</p>
+        </div>
+
+        <!-- Scratch layer -->
+        <canvas id="scratch"></canvas>
+      </div>
+
+      <div class="hint">
+        <div id="hintText">Scratch to reveal</div>
+        <div class="progress" id="progressText">0% revealed</div>
+      </div>
+
+      <div class="actions">
+        <button class="btn-primary" id="copyBtn" disabled>Copy code</button>
+        <button class="btn-ghost" id="resetBtn">Reset</button>
+      </div>
+
+      <div class="footer-note" id="footnote">
+        Tip: On mobile, use your finger to scratch. Your reveal is saved in this browser.
+      </div>
+    </div>
+  </div>
+
+  <script>
+    /***************
+     * CONFIG
+     ***************/
+    const REVEAL_THRESHOLD = 0.55;   // 55% scratched => auto reveal
+    const BRUSH_RADIUS = 18;         // scratch brush size (px, relative to canvas pixels)
+    const STORAGE_KEY = "scratch_revealed_v1";
+
+    /***************
+     * PERSONALISATION VIA URL
+     * Example:
+     * scratch-card.html?name=Sajan&reward=30%20days%20brokerage-free&desc=Valid%20for%207%20days&code=GEO30
+     ***************/
+    function getParam(key, fallback=""){
+      const v = new URLSearchParams(location.search).get(key);
+      return (v && v.trim()) ? v.trim() : fallback;
+    }
+
+    const name = getParam("name", "");
+    const reward = getParam("reward", "30 days brokerage-free");
+    const desc  = getParam("desc",  "Use it anytime in the next 7 days. Tap “Copy code” after reveal.");
+    const code  = getParam("code",  "GEO30");
+    const title = getParam("title", "Your Exclusive Privilege");
+    const sub   = getParam("sub",   "Scratch the card to reveal what’s available for you.");
+    const badge = getParam("badge", "✨ Eligible today");
+
+    document.getElementById("pageTitle").textContent = title;
+    document.getElementById("pageSub").textContent   = sub;
+    document.getElementById("rewardTitle").textContent = reward;
+    document.getElementById("rewardDesc").textContent  = desc;
+    document.getElementById("badgeText").textContent   = badge;
+
+    // Optional: friendly greeting if name is valid
+    if (name && name.length >= 3){
+      document.getElementById("pageSub").textContent = `Hi ${name}, scratch to reveal what’s available for you.`;
+    }
+
+    /***************
+     * TRACKING HOOKS (replace with MoEngage/GA/CRM)
+     ***************/
+    function track(eventName, payload={}){
+      // Replace this with your tracking call:
+      // e.g., moe.track_event(eventName, payload);
+      console.log("[track]", eventName, payload);
+    }
+
+    /***************
+     * SCRATCH LOGIC (Canvas)
+     ***************/
+    const canvas = document.getElementById("scratch");
+    const shell  = canvas.parentElement;
+    const ctx = canvas.getContext("2d", { willReadFrequently: true });
+
+    const progressText = document.getElementById("progressText");
+    const hintText = document.getElementById("hintText");
+    const copyBtn = document.getElementById("copyBtn");
+    const resetBtn = document.getElementById("resetBtn");
+
+    let isDown = false;
+    let revealed = false;
+
+    function resizeCanvas(){
+      // match actual display size -> set internal pixel size for sharpness
+      const rect = shell.getBoundingClientRect();
+      const dpr = window.devicePixelRatio || 1;
+      canvas.width  = Math.floor(rect.width * dpr);
+      canvas.height = Math.floor(rect.height * dpr);
+      canvas.style.width = rect.width + "px";
+      canvas.style.height = rect.height + "px";
+
+      // Draw scratch cover layer
+      drawCover();
+    }
+
+    function drawCover(){
+      const w = canvas.width, h = canvas.height;
+
+      // Reset composite mode
+      ctx.globalCompositeOperation = "source-over";
+
+      // Base cover
+      ctx.fillStyle = "#b7bcc8";
+      ctx.fillRect(0,0,w,h);
+
+      // Add a subtle pattern/noise-ish effect (lightweight)
+      ctx.fillStyle = "rgba(255,255,255,.10)";
+      for (let i=0; i<180; i++){
+        const x = Math.random()*w, y = Math.random()*h;
+        const r = Math.random()*2.2;
+        ctx.beginPath();
+        ctx.arc(x,y,r,0,Math.PI*2);
+        ctx.fill();
+      }
+
+      // Hint text on cover
+      ctx.save();
+      ctx.fillStyle = "rgba(0,0,0,.35)";
+      ctx.font = `${Math.floor(w/22)}px system-ui, -apple-system, Segoe UI, Roboto, Arial`;
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillText("SCRATCH HERE", w/2, h/2);
+      ctx.restore();
+
+      // If already revealed (saved), clear fully
+      if (localStorage.getItem(STORAGE_KEY) === "1"){
+        revealAll(false);
+      } else {
+        revealed = false;
+        copyBtn.disabled = true;
+        hintText.textContent = "Scratch to reveal";
+        progressText.textContent = "0% revealed";
+      }
+    }
+
+    function pointerPos(e){
+      const rect = canvas.getBoundingClientRect();
+      const dpr = window.devicePixelRatio || 1;
+      const clientX = (e.touches && e.touches[0]) ? e.touches[0].clientX : e.clientX;
+      const clientY = (e.touches && e.touches[0]) ? e.touches[0].clientY : e.clientY;
+      return {
+        x: (clientX - rect.left) * dpr,
+        y: (clientY - rect.top)  * dpr
+      };
+    }
+
+    function scratchAt(x,y){
+      if (revealed) return;
+      ctx.globalCompositeOperation = "destination-out";
+      ctx.beginPath();
+      ctx.arc(x, y, BRUSH_RADIUS*(window.devicePixelRatio||1), 0, Math.PI*2);
+      ctx.fill();
+    }
+
+    function calcRevealedRatio(){
+      // sample pixels to estimate cleared area
+      const { width:w, height:h } = canvas;
+      const img = ctx.getImageData(0,0,w,h).data;
+
+      // Step sampling for speed
+      const step = 8; // higher = faster, less accurate
+      let cleared = 0;
+      let total = 0;
+
+      for (let y=0; y<h; y+=step){
+        for (let x=0; x<w; x+=step){
+          const i = (y*w + x) * 4;
+          const alpha = img[i+3];
+          total++;
+          if (alpha === 0) cleared++;
+        }
+      }
+      return cleared / total;
+    }
+
+    function revealAll(save=true){
+      revealed = true;
+      ctx.globalCompositeOperation = "destination-out";
+      ctx.fillRect(0,0,canvas.width,canvas.height);
+
+      hintText.textContent = "Revealed";
+      progressText.textContent = "100% revealed";
+      copyBtn.disabled = false;
+
+      if (save){
+        localStorage.setItem(STORAGE_KEY, "1");
+      }
+    }
+
+    function onDown(e){
+      if (revealed) return;
+      isDown = true;
+      track("scratch_started", { name, code, reward });
+      const p = pointerPos(e);
+      scratchAt(p.x, p.y);
+      updateProgress();
+      e.preventDefault();
+    }
+
+    function onMove(e){
+      if (!isDown || revealed) return;
+      const p = pointerPos(e);
+      scratchAt(p.x, p.y);
+      updateProgress();
+      e.preventDefault();
+    }
+
+    function onUp(){
+      if (!isDown) return;
+      isDown = false;
+      updateProgress(true);
+    }
+
+    let lastProgress = 0;
+    function updateProgress(checkThreshold=false){
+      const ratio = calcRevealedRatio();
+      const pct = Math.max(0, Math.min(100, Math.round(ratio*100)));
+
+      // avoid too many DOM updates
+      if (Math.abs(pct - lastProgress) >= 2){
+        progressText.textContent = `${pct}% revealed`;
+        lastProgress = pct;
+      }
+
+      if (checkThreshold && ratio >= REVEAL_THRESHOLD){
+        revealAll(true);
+        track("scratch_completed", { name, code, reward });
+      }
+    }
+
+    // Copy code
+    copyBtn.addEventListener("click", async () => {
+      try{
+        await navigator.clipboard.writeText(code);
+        copyBtn.textContent = "Copied ✓";
+        setTimeout(()=> copyBtn.textContent = "Copy code", 1200);
+        track("code_copied", { name, code, reward });
+      }catch(err){
+        alert("Copy not supported on this browser. Code: " + code);
+      }
+    });
+
+    // Reset
+    resetBtn.addEventListener("click", () => {
+      localStorage.removeItem(STORAGE_KEY);
+      drawCover();
+      track("scratch_reset", { name, code, reward });
+    });
+
+    // Pointer events (mouse + touch)
+    canvas.addEventListener("mousedown", onDown);
+    canvas.addEventListener("mousemove", onMove);
+    window.addEventListener("mouseup", onUp);
+
+    canvas.addEventListener("touchstart", onDown, { passive:false });
+    canvas.addEventListener("touchmove", onMove, { passive:false });
+    window.addEventListener("touchend", onUp);
+
+    // Init
+    window.addEventListener("resize", resizeCanvas);
+    resizeCanvas();
+
+    // If revealed already saved
+    if (localStorage.getItem(STORAGE_KEY) === "1"){
+      revealAll(false);
+      copyBtn.disabled = false;
+    }
+
+    // Debug: show current code in console
+    console.log("Scratch code:", code);
+  </script>
+</body>
+</html>
